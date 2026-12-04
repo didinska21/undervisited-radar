@@ -107,15 +107,18 @@ def rank_games(data):
 
 
 def main():
+    # Env vars resolve the harness mounts under both Docker and process drivers.
     if len(sys.argv) > 1:
         input_path = sys.argv[1]
     else:
-        inputs = sorted(glob.glob("/input/*.in"))
+        input_dir = os.environ.get("MAKEFUN_INPUT_DIR", "/input")
+        inputs = sorted(glob.glob(os.path.join(input_dir, "*.in")))
         if not inputs:
             raise SystemExit("No .in file found in /input")
         input_path = inputs[0]
     stem = os.path.splitext(os.path.basename(input_path))[0]
-    output_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join("/output", stem + ".out")
+    output_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+    output_path = sys.argv[2] if len(sys.argv) > 2 else os.path.join(output_dir, stem + ".out")
     with open(input_path, encoding="utf-8") as source:
         data = json.load(source)
     result = {"ranked": rank_games(data)}

@@ -91,6 +91,10 @@ of p07 produced byte-identical output. Measured end-to-end Python runtime was
 
 ## Run
 
+The program reads input from `$MAKEFUN_INPUT_DIR` (default `/input`) and writes
+to `$MAKEFUN_OUTPUT_DIR` (default `/output`), so it works under both the Docker
+and process drivers.
+
 With the single `*.in` file in `/input/`, run:
 
 ```sh
