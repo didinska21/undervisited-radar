@@ -61,6 +61,39 @@ was excluded from selection. Against five picks, three improves four practice
 scores without reducing any. Viral weeks retain ten picks to capture more of
 their larger breakout sets. Names, creators, and dates do not affect ranking.
 
+## Practice results
+
+Verified per-snapshot scores from the kit checker:
+
+| Snapshot | Score | Note |
+| --- | ---: | --- |
+| ex1 | 1.0000 | Example |
+| p01 | 0.2346 | Known structural failure, accepted |
+| p02 | 0.7654 | |
+| p03 | 0.7654 | |
+| p04 | 0.5087 | |
+| p05 | 0.6367 | |
+| p06 | 0.5857 | |
+| p07 | 0.6403 | |
+| p08 | 0.8604 | |
+| p09 | 0.7218 | |
+| p10 | 1.0000 | Empty shortlist |
+| p11 | 1.0000 | Empty shortlist |
+| p12 | 1.0000 | Empty shortlist |
+
+The mean across p01–p12 is **0.7266**: **11/12** score at least 0.4,
+**9/12** score at least 0.6, and **12/12** score at least 0.2. All three
+no-breakout weeks (p10–p12) return empty lists. The p01 structural failure is
+an accepted limitation of this build.
+
+`grade-local` scored **92/100 (12/13)**. Its two executions of the entry
+produced byte-identical outputs, confirming determinism in that check.
+
+The shortlist policy uses up to **3 picks in ordinary weeks** and up to
+**10 picks in viral weeks**, subject to the week-kind gate above. Trimming
+ordinary-week shortlists lifted the practice mean from **0.6788** in the
+first build to **0.7266**.
+
 ## File interface
 
 ```sh
