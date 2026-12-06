@@ -1,150 +1,143 @@
-"""Rank emerging games from recent visit histories."""
+"""Rank eligible games with a deterministic log-linear visits forecast."""
 
 import json
 import math
 import os
-from dataclasses import dataclass
 from pathlib import Path
-from statistics import median
+import statistics
 import sys
 
 
-@dataclass(frozen=True)
-class HistoryFit:
-    slope: float
-    r_squared: float
-    final_log_level: float
-    positive_days: int
-
-
-@dataclass(frozen=True)
-class RankedGame:
-    game_id: str
-    utility: float
-
-
-def fit_positive_days(daily_visits):
-    """Regress log counts on their actual calendar-day positions."""
-    points = [(day, math.log(count))
-              for day, count in enumerate(daily_visits) if count > 0]
+def fit_trend(daily_visits):
+    """Return observed log-slope, R squared, final log-level, and sample count."""
+    points = [
+        (day, math.log(count))
+        for day, count in enumerate(daily_visits)
+        if count > 0
+    ]
     count = len(points)
-
     if count < 2:
-        last_count = daily_visits[-1] if daily_visits else 0
-        final_log = math.log(last_count) if last_count > 0 else 0.0
-        return HistoryFit(0.0, 0.0, final_log, count)
+        endpoint = points[-1][1] if points else 0.0
+        return 0.0, 0.0, endpoint, count
 
     mean_day = sum(day for day, _ in points) / count
-    mean_log = sum(value for _, value in points) / count
-    day_variation = sum((day - mean_day) ** 2 for day, _ in points)
-    log_variation = sum((value - mean_log) ** 2 for _, value in points)
-    covariance = sum((day - mean_day) * (value - mean_log)
-                     for day, value in points)
+    mean_log = sum(log_count for _, log_count in points) / count
+    day_variance = sum((day - mean_day) ** 2 for day, _ in points)
+    covariance = sum(
+        (day - mean_day) * (log_count - mean_log)
+        for day, log_count in points
+    )
+    slope = covariance / day_variance
+    log_variance = sum((log_count - mean_log) ** 2 for _, log_count in points)
+    residual = sum(
+        (log_count - (mean_log + slope * (day - mean_day))) ** 2
+        for day, log_count in points
+    )
+    r_squared = (
+        max(0.0, min(1.0, 1.0 - residual / log_variance))
+        if log_variance > 0.0
+        else 0.0
+    )
+    endpoint = mean_log + slope * (len(daily_visits) - 1 - mean_day)
+    return slope, r_squared, endpoint, count
 
-    slope = covariance / day_variation
-    r_squared = covariance * covariance / (day_variation * log_variation) \
-        if log_variation else 0.0
-    r_squared = min(1.0, max(0.0, r_squared))
-    final_log = mean_log + slope * (len(daily_visits) - 1 - mean_day)
-    return HistoryFit(slope, r_squared, final_log, count)
 
-
-def rank_value(game):
-    """Build the projected-traffic utility and retain its observed slope."""
-    history = game['daily_visits']
-    fit = fit_positive_days(history)
-
-    if fit.positive_days >= 4:
-        daily_growth = min(0.13, max(-0.02, fit.slope)) * (0.3 + fit.r_squared)
-        slope_credit = 2.0 * fit.slope
+def utility(game, trend):
+    """Forecast the next 30 days and apply the specified ranking utility."""
+    slope, r_squared, endpoint, positive_days = trend
+    daily_visits = game["daily_visits"]
+    if endpoint > 0.0:
+        daily_level = math.exp(endpoint)
     else:
-        daily_growth = 0.08
-        slope_credit = 0.0
+        recent = daily_visits[-3:]
+        daily_level = sum(recent) / len(recent) if recent else 0.0
 
-    if fit.final_log_level > 0:
-        current_level = math.exp(fit.final_log_level)
+    if positive_days >= 4:
+        growth = max(-0.02, min(0.13, slope)) * (0.3 + r_squared)
+        slope_for_score = slope
     else:
-        trailing_counts = history[-3:]
-        current_level = (sum(trailing_counts) / len(trailing_counts)
-                         if trailing_counts else 0.0)
+        growth = 0.08
+        slope_for_score = 0.0
 
-    if daily_growth <= 0.001:
-        projection_factor = 30.0
+    if growth > 0.001:
+        forecast = sum(
+            daily_level * math.exp(growth * day) for day in range(1, 31)
+        )
     else:
-        projection_factor = (math.exp(daily_growth)
-                             * math.expm1(30.0 * daily_growth)
-                             / math.expm1(daily_growth))
+        forecast = 30 * daily_level
 
-    projected_total = game['visits'] + current_level * projection_factor
-    favorite_rate = game['favorites'] / max(1, game['visits'])
-    utility = (math.log1p(projected_total) + slope_credit
-               + fit.r_squared + 5.0 * favorite_rate)
-    return fit.slope, utility
+    visits = game["visits"]
+    projected_total = visits + forecast
+    return (
+        math.log1p(projected_total)
+        + 2 * slope_for_score
+        + r_squared
+        + 5 * game["favorites"] / max(1, visits)
+    )
 
 
-def shortlist(snapshot):
-    """Apply the market-week gate, then order eligible games by utility."""
-    established_slopes = []
+def rank_games(snapshot):
+    """Use group median trends to gate the week and choose a shortlist."""
+    eligible = []
     eligible_slopes = []
-    scored_games = []
+    established_slopes = []
+    for game in snapshot["games"]:
+        trend = fit_trend(game["daily_visits"])
+        if game["visits"] < 25000:
+            eligible_slopes.append(trend[0])
+            eligible.append((game, trend))
+        else:
+            established_slopes.append(trend[0])
 
-    for game in snapshot['games']:
-        if game['visits'] >= 25000:
-            established_slopes.append(
-                fit_positive_days(game['daily_visits']).slope)
-            continue
-
-        slope, utility = rank_value(game)
-        eligible_slopes.append(slope)
-        scored_games.append(RankedGame(game['id'], utility))
-
-    established_median = median(established_slopes) if established_slopes else 0.0
-    eligible_median = median(eligible_slopes) if eligible_slopes else 0.0
+    eligible_median = statistics.median(eligible_slopes) if eligible_slopes else 0.0
+    established_median = (
+        statistics.median(established_slopes) if established_slopes else 0.0
+    )
     if established_median < -0.018 and eligible_median < -0.014:
         return []
 
-    ordinary_limit = 3
-    limit = 10 if established_median > 0.02 else ordinary_limit
-    ordered = sorted(scored_games, key=lambda item: (-item.utility, item.game_id))
-
-    result = []
-    seen_ids = set()
-    for entry in ordered:
-        if entry.game_id in seen_ids:
+    limit = 10 if established_median > 0.02 else 3
+    scored = [(utility(game, trend), game["id"]) for game, trend in eligible]
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    ranked = []
+    seen = set()
+    for _, game_id in scored:
+        if game_id in seen:
             continue
-        seen_ids.add(entry.game_id)
-        result.append(entry.game_id)
-        if len(result) == limit:
+        seen.add(game_id)
+        ranked.append(game_id)
+        if len(ranked) == limit:
             break
-    return result
-
-
-def input_path(arguments):
-    """Resolve the explicit snapshot or the first file in the input mount."""
-    if arguments:
-        return Path(arguments[0])
-
-    input_directory = Path(os.environ.get('MAKEFUN_INPUT_DIR', '/input'))
-    available = sorted(input_directory.glob('*.in'))
-    if not available:
-        raise SystemExit('No snapshot .in file in the input directory')
-    return available[0]
+    return ranked
 
 
 def main():
-    """Read one snapshot and write its compact ranked-ID response."""
-    source = input_path(sys.argv[1:])
-    output_directory = Path(os.environ.get('MAKEFUN_OUTPUT_DIR', '/output'))
-    destination = (Path(sys.argv[2]) if len(sys.argv) > 2
-                   else output_directory / f'{source.stem}.out')
+    arguments = sys.argv[1:]
+    if len(arguments) > 2:
+        raise SystemExit("Usage: main.py [snapshot.in] [answer.out]")
 
-    with source.open(encoding='utf-8') as handle:
-        snapshot = json.load(handle)
-    payload = json.dumps({'ranked': shortlist(snapshot)}, separators=(',', ':')) + '\n'
+    if arguments:
+        input_path = Path(arguments[0])
+    else:
+        input_dir = Path(os.environ.get("MAKEFUN_INPUT_DIR", "/input"))
+        inputs = sorted(input_dir.glob("*.in"))
+        if not inputs:
+            raise SystemExit(f"No *.in snapshot found in {input_dir}")
+        input_path = inputs[0]
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(payload, encoding='utf-8', newline='\n')
+    if len(arguments) == 2:
+        output_path = Path(arguments[1])
+    else:
+        output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
+        output_path = output_dir / f"{input_path.stem}.out"
+
+    snapshot = json.loads(input_path.read_text(encoding="utf-8"))
+    answer = {"ranked": rank_games(snapshot)}
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(
+        json.dumps(answer, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
