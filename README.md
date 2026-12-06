@@ -1,116 +1,76 @@
-[![make.fun bounty](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Live rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Live reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun bounty](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![Live rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/rank.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![Live reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/reward.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
 # Undervisited Radar
 
-Undervisited Radar is a deterministic Python entry that ranks games with fewer
-than 25,000 visits by their potential to reach 100,000 visits over the next
-30 days. It combines daily visit trends, fit quality, and favorites to identify
-promising games, then uses the week's overall trend to choose five picks, ten
-picks, or an empty list. It uses only the Python standard library and returns
-JSON containing `{"ranked":[...]}` with unique eligible game IDs.
+A deterministic Python 3.13 forecaster for make.fun's simulated game snapshots.
+It ranks games below 25,000 visits by their potential to reach 100,000 total
+visits within 30 days. The program uses only the standard library and writes
+at most ten unique eligible IDs as compact JSON.
 
-## Method
+## Forecast and ranking
 
-For each game, the entry fits a straight line to the logarithm of daily visits
-using **nonzero days only**, preserving their original day indices. The fit
-provides a log-slope, R², and an estimated daily visit level at the end of the
-observed window.
+For each game, fit a straight line to `log(daily_visits)` on positive days,
+keeping the original day indices. Leading zeros before release do not become
+observations. The fit supplies a daily log-slope, R², and fitted log level at
+the end of the history. Fewer than two observations give slope and R² zero.
 
-With at least four nonzero days, the projection uses a clipped, R²-shrunk
-effective slope:
-
-```text
-effective_slope = clip(slope, -0.02, 0.13) × (0.3 + R²)
-```
-
-The fitted daily level and effective slope produce a 30-day exponential visit
-projection. Adding those visits to the current total estimates progress toward
-the **100,000-visit bar**. Effective slopes at or below 0.001 use a flat
-30-day projection. The bar is the prediction target; ranking uses the projected
-total rather than a separate cutoff at 100,000.
-
-The score combines log projected total, twice the slope, R², and five times the
-favorites ratio, with +1 smoothing inside the logarithm:
+Use the exponential of the fitted log level when that log level is positive;
+otherwise use the mean of the last three daily counts. With at least four
+positive days, the projected daily growth is:
 
 ```text
-favorites_ratio = favorites / max(1, current_visits)
-score = log(projected_total + 1) + 2 × score_slope + R² + 5 × favorites_ratio
+effective = clamp(slope, -0.02, 0.13) * (0.3 + R²)
 ```
 
-For games with at least four nonzero days, `score_slope` is the fitted slope.
-New launches with **fewer than four nonzero days** instead use an effective
-slope of **0.08** for projection and `score_slope = 0`, so a noisy two- or
-three-day decline adds no slope penalty. Their fitted level, R², and favorites
-still contribute as usual.
+Shorter histories use `effective = 0.08` and omit the slope bonus from ranking.
+Their fitted level, R², and favorite conversion still contribute. Effective
+growth at or below 0.001 projects 30 times the daily level. Otherwise sum the
+exponential daily levels for future days 1 through 30. Add current visits to
+obtain `projected_total`, then rank by:
 
-An isolated one-day spike in a longer history usually gives a poor R² because
-it does not follow a sustained exponential trend. That poor fit shrinks the
-effective slope and reduces the R² score contribution, discounting the spike.
-Games are ordered by descending score, with ascending game IDs breaking ties.
+```text
+utility = log(1 + projected_total) + 2 * score_slope + R²
+          + 5 * favorites / max(1, current_visits)
+```
 
-## Week-kind gate
+Here `score_slope` is zero for fewer than four positive days and the observed
+slope otherwise. This is a ranking utility, not a calibrated probability or
+a hard cutoff at 100,000. Lower fit quality reduces both projected growth and
+the direct R² bonus. IDs break score ties in ascending lexical order.
 
-The gate uses the median fitted log-slope of **established games** (at least
-25,000 visits) and the median for **eligible games** (fewer than 25,000 visits).
-These medians use the raw fitted slopes, including for new launches.
+## Week-kind gate and shortlist length
 
-- Return an empty list when the established median is below **−0.018** and the
-  eligible median is below **−0.014**.
-- Otherwise, return up to **10 picks** when the established median exceeds
-  **0.02**, indicating a viral week.
-- In other weeks, return up to **5 picks**.
+Compute median observed slopes separately for established games with at least
+25,000 visits and eligible games below that boundary. Include short-history
+slopes in these medians; use zero for an empty group.
 
-## Validated practice results
+- Return no picks when the established median is below -0.018 **and** the
+  eligible median is below -0.014.
+- Otherwise return up to ten picks when the established median exceeds 0.02.
+- Return up to three picks in other weeks.
 
-The supplied checker was rerun for `ex1` and all twelve practice snapshots
-after the launch slope refinement. The mean over **p01–p12 is 0.678817**,
-with **11/12 passing at 0.4**. The example is scored separately at a bar of 1.0.
+The public no-breakout weeks have established medians from -0.02471 to
+-0.02193; quiet weeks range from -0.01189 to -0.00313. Viral weeks range from
+0.02632 to 0.02734. The gate thresholds lie inside the observed separations.
 
-| Snapshot | Score | Picks | Result / note |
-| --- | ---: | ---: | --- |
-| ex1 | 1.0000 | 1 | Pass at 1.0 |
-| p01 | 0.1696 | 5 | Below 0.4; known hard case |
-| p02 | 0.5531 | 5 | Pass |
-| p03 | 0.5531 | 5 | Pass |
-| p04 | 0.5087 | 5 | Pass |
-| p05 | 0.5531 | 5 | Pass |
-| p06 | 0.5857 | 5 | Pass |
-| p07 | 0.6403 | 10 | Pass |
-| p08 | 0.8604 | 10 | Pass |
-| p09 | 0.7218 | 10 | Pass |
-| p10 | 1.0000 | 0 | Pass; empty-list week |
-| p11 | 1.0000 | 0 | Pass; empty-list week |
-| p12 | 1.0000 | 0 | Pass; empty-list week |
+The scoring denominator penalizes extra picks beyond the breakout count.
+Testing ordinary list lengths 1 through 10 favored three, including when p01
+was excluded from selection. Against five picks, three improves four practice
+scores without reducing any. Viral weeks retain ten picks to capture more of
+their larger breakout sets. Names, creators, and dates do not affect ranking.
 
-Against a rerun of the original raw-slope version, p06 improved from 0.5667 to
-0.5857 and all other scores stayed the same. No snapshot regressed. Two runs
-of p07 produced byte-identical output. Measured end-to-end Python runtime was
-0.131–0.293 seconds per case on this verification host, excluding the checker.
-
-## Run
-
-The program reads input from `$MAKEFUN_INPUT_DIR` (default `/input`) and writes
-to `$MAKEFUN_OUTPUT_DIR` (default `/output`), so it works under both the Docker
-and process drivers.
-
-With the single `*.in` file in `/input/`, run:
+## File interface
 
 ```sh
-python3 main.py
+python3.13 main.py snapshot.in answer.out
 ```
 
-The result is written to `/output/<id>.out`, using the input filename's stem
-as `<id>`. If multiple input files are present, the first in sorted order is
-used.
+Both path arguments are optional. Without an input argument, read the first
+lexically sorted `*.in` from `MAKEFUN_INPUT_DIR`, default `/input`. Without an
+output argument, write `<input-stem>.out` in `MAKEFUN_OUTPUT_DIR`, default
+`/output`. The program creates the output directory when needed.
 
-Override both paths for local testing:
-
-```sh
-python3 main.py in out
-```
-
-The output path is optional; when omitted, it defaults to `/output/<id>.out`.
-There are no third-party dependencies, output is deterministic, and runtime is
-roughly **0.2–0.5 seconds per case**, depending on the host and input size.
+Output is `{"ranked":["g123",...]}` followed by one newline. It requires no
+network, external model, or third-party package. The repository is MIT licensed.
