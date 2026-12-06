@@ -49,6 +49,31 @@ short-history zeros; a missing group has median zero.
 - Otherwise, an established median above 0.02 allows up to ten IDs.
 - All other weeks return up to three IDs.
 
+## Practice results
+
+Reference-checker practice scores:
+
+| Snapshot | Score | Note |
+| --- | ---: | --- |
+| ex1 | 1.0000 | Full score. |
+| p01 | 0.2346 | Declining three-day launch; structural miss. |
+| p02 | 0.7654 | Above 0.6. |
+| p03 | 0.5087 | At least 0.4. |
+| p04 | 0.6367 | Above 0.6. |
+| p05 | 0.5857 | At least 0.4. |
+| p06 | 0.6403 | Above 0.6. |
+| p07 | 0.8604 | Above 0.6. |
+| p08 | 0.7218 | Above 0.6. |
+| p09 | 1.0000 | Full score. |
+| p10 | 1.0000 | No-breakout week; empty list. |
+| p11 | 1.0000 | No-breakout week; empty list. |
+| p12 | 1.0000 | No-breakout week; empty list. |
+
+Across p01–p12, the mean score is **0.7461**. Scores reached at least 0.4 in
+11 cases, at least 0.6 in 9 cases, and at least 0.2 in 12 cases. All three
+no-breakout weeks return empty lists. Grade-local scored **92/100 (12/13)**;
+determinism runs were byte-identical.
+
 ## File interface
 
 ```sh
