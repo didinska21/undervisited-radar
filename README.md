@@ -35,8 +35,26 @@ The input is one JSON snapshot with a `games` array. Each game supplies `id`, `v
 
 Without an input path, the program selects the lexically first `*.in` file in `MAKEFUN_INPUT_DIR`, which defaults to `/input`. Without an output path, it writes `<input-stem>.out` under `MAKEFUN_OUTPUT_DIR`, which defaults to `/output`. Missing output directories are created, including parents of an explicit output path.
 
-The output is compact JSON of the form `{"ranked":["g123","g456"]}` followed by one newline. An empty result is `{"ranked":[]}`. The answer is written to the output file.
+The output is compact JSON of the form `{\"ranked\":[\"g123\",\"g456\"]}` followed by one newline. An empty result is `{\"ranked\":[]}`. The answer is written to the output file.
 
 ## Practice results
 
-Practice results: pending verification — to be filled in by a follow-up session.
+Scored with the kit's reference checker on all 13 public snapshots (Python 3.12.3; grade-local with Docker was not available on this VM). Grade-local-equivalent: **92/100** — 12 of 13 cases pass their bars.
+
+| Snapshot | Score | Bar | Result |
+|----------|------:|----:|--------|
+| ex1 | 1.0000 | 1.0 | pass |
+| p01 | 0.2346 | 0.4 | fail |
+| p02 | 0.7654 | 0.4 | pass |
+| p03 | 0.7654 | 0.4 | pass |
+| p04 | 0.5087 | 0.4 | pass |
+| p05 | 0.6367 | 0.4 | pass |
+| p06 | 0.5857 | 0.4 | pass |
+| p07 | 0.6403 | 0.4 | pass |
+| p08 | 0.8604 | 0.4 | pass |
+| p09 | 0.7218 | 0.4 | pass |
+| p10 | 1.0000 | 0.4 | pass |
+| p11 | 1.0000 | 0.4 | pass |
+| p12 | 1.0000 | 0.4 | pass |
+
+Mean over p01–p12: **0.7266**. 11/12 scored ≥0.4, 9/12 scored ≥0.6, 12/12 scored ≥0.2. p01 is the sole miss — a known structural miss on a declining three-day launch. p10–p12 returned empty lists (no-breakout weeks) and scored 1.0000. Two full runs produced byte-identical outputs (deterministic).
