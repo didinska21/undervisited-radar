@@ -1,82 +1,42 @@
 # Undervisited Radar: Rank the Next Roblox Breakout
 
-[![Bounty](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/rank.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![Reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/reward.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-
-A deterministic forecaster that ranks small Roblox games by their potential to reach 100,000 total visits within the next 30 days. Only games with `visits < 25,000` are eligible. The competition's practice and hidden snapshots are simulated.
-
-The live badge paths follow the round-4 kit's snapshot-stage `repo_readme` rule in `cli/makefun.mjs`, line 119274: `/badge/<slug>.svg` for the bounty and `/badge/<slug>/<owner>/<repo>/rank.svg` and `reward.svg` for this repository.
+[![make.fun competition](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/didinska21/undervisited-radar/rank.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
+[![make.fun reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/reward.svg)](https://make.fun/c/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
 
 ## Ranking method
 
-The ranking method is a deterministic log-linear trend model:
+The program fits a line to the natural logarithms of each game's positive daily visit counts, keeping their original day positions. Zeros, including the days before a launch first becomes active, do not enter the regression. The fit provides an observed daily log-slope, an R squared value clamped to [0, 1], and a fitted log level at the final day. With fewer than two positive days, slope and R squared are zero and the endpoint uses the latest positive count's logarithm, or zero if there is none.
 
-1. Fit a linear regression to the logarithm of positive daily visit counts, retaining their positions in the daily history. Zero counts are excluded from the logarithmic fit.
-2. Calculate the fitted trend's slope and R² to describe its growth rate and consistency.
-3. Extend the fitted exponential trend over the next 30 days and combine the forecast visits with existing visits to obtain `projected_total`.
-4. Rank eligible games by the following utility:
+The projected daily level is the exponential of the fitted endpoint when that endpoint is positive; otherwise it is the mean of the last three daily counts. For at least four positive days, forecast growth is the observed slope clamped to [-0.02, 0.13] and multiplied by (0.3 + R squared). Shorter histories use growth 0.08 and receive no slope bonus. Growth above 0.001 produces a forecast by summing the next 30 exponential daily levels; otherwise the forecast is 30 times the projected daily level. Adding current visits gives the projected total.
 
-   ```text
-   utility = log1p(projected_total) + 2*slope_for_score + R² + 5*favorites/max(1,visits)
-   ```
+Candidates are ordered by this utility, highest first:
 
-   The terms combine projected scale, the slope used for scoring, fit quality, and the share of visits that became favorites.
+```text
+log1p(projected_total) + 2 * slope_for_score + R_squared
+    + 5 * favorites / max(1, visits)
+```
 
-5. Apply a week gate using the median fitted slopes of established games (`visits >= 25,000`) and eligible games. These population trends control the shortlist size: up to 10 ids in stronger growth conditions, up to 3 ids for a cautious shortlist, or an empty list when the gate indicates insufficient growth.
+Here `slope_for_score` is the observed slope when there are at least four positive days, and zero otherwise. Equal utilities are ordered by ascending game id, and ids are deduplicated.
 
-The same snapshot produces the same ordered output. Shortlists contain at most 10 unique eligible game ids.
+Only games with fewer than 25,000 visits are eligible. Games with at least 25,000 visits help assess the week. The median observed slope is calculated separately for eligible and established games, including zero slopes from insufficient history; an absent group has median zero. If the established median is below -0.018 and the eligible median is below -0.014, the answer is empty. Otherwise, the shortlist contains up to ten eligible ids when the established median exceeds 0.02, and up to three in other weeks.
+
+The method is deterministic and uses Python's standard library. Game names, creators, snapshot dates, session lengths, and release ages do not affect its ranking.
 
 ## File interface
 
-The competition runtime is Python 3.13. The command-line interface is:
+Use Python 3.13 with the standard library only; the same source also runs on Python 3.12.
 
 ```sh
 python3.13 main.py [snapshot.in] [answer.out]
 ```
 
-Explicit arguments select the input snapshot file and output answer file. The directory interface uses `MAKEFUN_INPUT_DIR`, default `/input`, and `MAKEFUN_OUTPUT_DIR`, default `/output`; a snapshot named `<id>.in` receives an answer named `<id>.out`.
+The input is one JSON snapshot with a `games` array. Each game supplies `id`, `visits`, `favorites`, and `daily_visits`; the other snapshot fields may be present. The implementation also handles the public example's seven-day histories.
 
-The input is a JSON snapshot with a `games` array and daily visit histories. The answer contains the ranked game ids as compact JSON followed by a trailing newline. Only ids whose snapshot visits are strictly below 25,000 may be returned; an empty ranked list is valid.
+Without an input path, the program selects the lexically first `*.in` file in `MAKEFUN_INPUT_DIR`, which defaults to `/input`. Without an output path, it writes `<input-stem>.out` under `MAKEFUN_OUTPUT_DIR`, which defaults to `/output`. Missing output directories are created, including parents of an explicit output path.
+
+The output is compact JSON of the form `{"ranked":["g123","g456"]}` followed by one newline. An empty result is `{"ranked":[]}`. The answer is written to the output file.
 
 ## Practice results
 
-Independently re-verified on December 6, 2026, using all 13 inputs from the round-4 kit. Each invocation ran `python3 main.py` with explicit input and output path arguments. This machine provides Python 3.12.3, so these direct checks used `python3` in place of the unavailable `python3.13`.
-
-Answers were written outside the repository to `/tmp/r4-out-b/<id>.out`. Each answer was scored from the kit directory with its reference checker:
-
-```sh
-node examples/reference/checker/pack/main.ts <input> <reference> <answer>
-```
-
-The checker compares each answer with `examples/reference/<id>.out`. Scores below are the checker's own values, rounded to four decimal places. The example `ex1` requires 1.0; each of `p01`–`p12` requires at least 0.4.
-
-| Snapshot | Verified score | Result |
-| --- | ---: | --- |
-| ex1 | 1.0000 | Pass |
-| p01 | 0.2346 | Fail |
-| p02 | 0.7654 | Pass |
-| p03 | 0.7654 | Pass |
-| p04 | 0.5087 | Pass |
-| p05 | 0.6367 | Pass |
-| p06 | 0.5857 | Pass |
-| p07 | 0.6403 | Pass |
-| p08 | 0.8604 | Pass |
-| p09 | 0.7218 | Pass |
-| p10 | 1.0000 | Pass; empty list |
-| p11 | 1.0000 | Pass; empty list |
-| p12 | 1.0000 | Pass; empty list |
-
-- Mean score over `p01`–`p12`: **0.7266**.
-- Practice snapshots scoring at least 0.4: **11/12**; only `p01` is below the bar.
-- Practice snapshots scoring at least 0.6: **9/12**.
-- Cases passing their reference bars, including `ex1`: **12/13**.
-- Equivalent dev points: **92/100**, from 4 points for `ex1` and 8 points for each of the 11 passing practice snapshots.
-
-All re-verified scores match the prior comparison values to four decimal places. The `p10`–`p12` answers are empty lists and each scores 1.0000.
-
-Determinism check: ran `p02.in` twice into separate answer files and compared them with `cmp`; the outputs were byte-identical (exit 0).
-
-grade-local: could not run locally (no python3.13/docker); 12/13 practice cases pass = 92/100 equivalent
-
-The 92/100 figure is the direct-checker dev-points equivalent. The formal `grade-local` attempt is performed after the documentation commit; these practice results do not establish a hidden-test score.
+Practice results: pending verification — to be filled in by a follow-up session.
